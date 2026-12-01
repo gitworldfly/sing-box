@@ -70,7 +70,7 @@ is_log_dir=/var/log/$is_core
 is_sh_bin=/usr/local/bin/$is_core
 is_sh_dir=$is_core_dir/sh
 # 如需从你自己的仓库拉取脚本更新，请将下方改为: 你的GitHub用户名/sing-box
-is_sh_repo=$author/$is_core
+is_sh_repo=gitworldfly/sing-box
 is_pkg="wget tar bash openssl"
 # Alpine: gcompat provides glibc compatibility for prebuilt binaries
 [[ $cmd =~ apk ]] && is_pkg="$is_pkg gcompat jq ca-certificates"
