@@ -1,7 +1,6 @@
 #!/bin/bash
 
 author=233boy
-# github=https://github.com/233boy/sing-box
 
 # bash fonts colors
 red='\e[31m'
@@ -39,7 +38,7 @@ is_warn=$(_red_bg 警告!)
 
 err() {
     echo -e "\n$is_err $@\n"
-    [[ $is_dont_auto_exit ]] && return
+    [[ $is_dont_auto_exit ]] && return 1
     exit 1
 }
 
@@ -49,13 +48,12 @@ warn() {
 
 # load bash script.
 load() {
-    . $is_sh_dir/src/$1
+    . "$is_sh_dir/src/$1"
 }
 
-# wget add --no-check-certificate
+# wget (启用 TLS 证书校验)
 _wget() {
-    # [[ $proxy ]] && export https_proxy=$proxy
-    wget --no-check-certificate "$@"
+    wget "$@"
 }
 
 # apt-get, yum, zypper or apk
@@ -83,8 +81,9 @@ is_conf_dir=$is_core_dir/conf
 is_log_dir=/var/log/$is_core
 is_sh_bin=/usr/local/bin/$is_core
 is_sh_dir=$is_core_dir/sh
+# 如需 sing-box update sh 从你自己的仓库拉取，请将下方改为: 你的GitHub用户名/sing-box
 is_sh_repo=$author/$is_core
-is_pkg="wget unzip tar qrencode bash"
+is_pkg="wget unzip tar qrencode bash openssl"
 is_config_json=$is_core_dir/config.json
 is_caddy_bin=/usr/local/bin/caddy
 is_caddy_dir=/etc/caddy
@@ -104,7 +103,7 @@ is_https_port=443
 # core ver
 is_core_ver=$($is_core_bin version | head -n1 | cut -d " " -f3)
 
-if [[ $(pgrep -f $is_core_bin) ]]; then
+if [[ $(pgrep -f "$is_core_bin") ]]; then
     is_core_status=$(_green running)
 else
     is_core_status=$(_red_bg stopped)
@@ -120,11 +119,11 @@ if [[ -f $is_caddy_bin && -d $is_caddy_dir && $is_caddy_service ]]; then
         }
     fi
     is_caddy_ver=$($is_caddy_bin version | head -n1 | cut -d " " -f1)
-    is_tmp_http_port=$(grep -E '^ {2,}http_port|^http_port' $is_caddyfile | grep -E -o [0-9]+)
-    is_tmp_https_port=$(grep -E '^ {2,}https_port|^https_port' $is_caddyfile | grep -E -o [0-9]+)
+    is_tmp_http_port=$(grep -E '^ {2,}http_port|^http_port' "$is_caddyfile" | grep -E -o '[0-9]+' | head -n1)
+    is_tmp_https_port=$(grep -E '^ {2,}https_port|^https_port' "$is_caddyfile" | grep -E -o '[0-9]+' | head -n1)
     [[ $is_tmp_http_port ]] && is_http_port=$is_tmp_http_port
     [[ $is_tmp_https_port ]] && is_https_port=$is_tmp_https_port
-    if [[ $(pgrep -f $is_caddy_bin) ]]; then
+    if [[ $(pgrep -f "$is_caddy_bin") ]]; then
         is_caddy_status=$(_green running)
     else
         is_caddy_status=$(_red_bg stopped)
@@ -133,5 +132,5 @@ if [[ -f $is_caddy_bin && -d $is_caddy_dir && $is_caddy_service ]]; then
 fi
 
 load core.sh
-[[ ! $args ]] && args=main
-main $args
+[[ ${#args[@]} -eq 0 ]] && args=(main)
+main "${args[@]}"
