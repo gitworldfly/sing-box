@@ -6,6 +6,7 @@ apt update && apt install -y git
 
 # 3. 克隆你的仓库并进入目录
 git clone https://github.com/gitworldfly/sing-box.git
+
 cd sing-box
 
 # 4. 语法自检（无任何输出说明全部文件复制完整、无语法错误）
