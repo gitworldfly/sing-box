@@ -82,7 +82,7 @@ is_log_dir=/var/log/$is_core
 is_sh_bin=/usr/local/bin/$is_core
 is_sh_dir=$is_core_dir/sh
 # 如需 sing-box update sh 从你自己的仓库拉取，请将下方改为: 你的GitHub用户名/sing-box
-is_sh_repo=$author/$is_core
+is_sh_repo=gitworldfly/sing-box
 is_pkg="wget unzip tar qrencode bash openssl"
 is_config_json=$is_core_dir/config.json
 is_caddy_bin=/usr/local/bin/caddy
