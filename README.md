@@ -1,3 +1,42 @@
+# 1. 切换到 root 用户（脚本要求 root 权限）
+sudo -i
+
+# 2. 确保已安装 git（已安装会自动跳过）
+apt update && apt install -y git
+
+# 3. 克隆你的仓库并进入目录
+git clone https://github.com/gitworldfly/sing-box.git
+cd sing-box
+
+# 4. 语法自检（无任何输出说明全部文件复制完整、无语法错误）
+bash -n install.sh sing-box.sh src/*.sh
+
+# 5. 执行本地安装
+bash install.sh -l
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 # 介绍
 
 最好用的 sing-box 一键安装脚本 & 管理脚本
