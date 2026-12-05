@@ -20,6 +20,10 @@ bash install.sh -l
 
 
 
+#验证BBR是否生效，输出分别显示 bbr、fq、0 即表示优化成功。
+sysctl net.ipv4.tcp_congestion_control net.core.default_qdisc net.ipv4.tcp_slow_start_after_idle
+
+
 
 
 
