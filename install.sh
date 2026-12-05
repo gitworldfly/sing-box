@@ -1,6 +1,6 @@
 #!/bin/bash
 
-author=233boy
+author=HMA
 
 # bash fonts colors
 red='\e[31m'
@@ -47,7 +47,7 @@ is_openrc=$(type -P rc-service)
 # wget installed or none
 is_wget=$(type -P wget)
 
-# x64
+# x64 / arm64
 case $(uname -m) in
 amd64 | x86_64)
     is_arch=amd64
@@ -60,6 +60,9 @@ amd64 | x86_64)
     ;;
 esac
 
+# 自动定位当前 install.sh 所在的本地 Git 仓库根目录（无论从哪个路径执行都能准确找到仓库文件）
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 is_core=sing-box
 is_core_name=sing-box
 is_core_dir=/etc/$is_core
@@ -69,8 +72,11 @@ is_conf_dir=$is_core_dir/conf
 is_log_dir=/var/log/$is_core
 is_sh_bin=/usr/local/bin/$is_core
 is_sh_dir=$is_core_dir/sh
-# 如需从你自己的仓库拉取脚本更新，请将下方改为: 你的GitHub用户名/sing-box
+# 仅用于报错反馈提示，不再从 GitHub Releases 下载脚本压缩包
 is_sh_repo=gitworldfly/sing-box
+# 强制启用纯本地安装模式，禁用远程拉取 code.tar.gz
+local_install=1
+
 is_pkg="wget tar bash openssl"
 # Alpine: gcompat provides glibc compatibility for prebuilt binaries
 [[ $cmd =~ apk ]] && is_pkg="$is_pkg gcompat jq ca-certificates"
@@ -85,7 +91,7 @@ tmp_var_lists=(
     is_pkg_ok
 )
 
-# load bash script.
+# load local bash script from /etc/sing-box/sh/src/
 load() {
     . "$is_sh_dir/src/$1"
 }
@@ -116,17 +122,16 @@ msg() {
 
 # show help msg
 show_help() {
-    echo -e "Usage: $0 [-f xxx | -l | -p xxx | -v xxx | -h]"
-    echo -e "  -f, --core-file <path>          自定义 $is_core_name 文件路径, e.g., -f /root/$is_core-linux-amd64.tar.gz"
-    echo -e "  -l, --local-install             本地获取安装脚本, 使用当前目录"
-    echo -e "  -p, --proxy <addr>              使用 HTTP/HTTPS 代理下载, e.g., -p http://127.0.0.1:2333"
-    echo -e "  -v, --core-version <ver>        自定义 $is_core_name 版本, e.g., -v v1.12.0"
+    echo -e "Usage: $0 [-f xxx | -p xxx | -v xxx | -h] (默认强制使用当前本地仓库目录安装)"
+    echo -e "  -f, --core-file <path>          指定本地 $is_core_name 核心压缩包路径 (可跳过核心远程下载), e.g., -f /root/$is_core-linux-amd64.tar.gz"
+    echo -e "  -p, --proxy <addr>              下载核心或 jq 时使用 HTTP/HTTPS 代理, e.g., -p http://127.0.0.1:2333"
+    echo -e "  -v, --core-version <ver>        自定义下载的 $is_core_name 版本, e.g., -v v1.12.0"
     echo -e "  -h, --help                      显示此帮助界面\n"
 
     exit 0
 }
 
-# install dependent pkg
+# 【必须远程安装 1/4】：从系统软件源 (apt/yum/apk) 安装缺失的基础依赖包 (wget, tar, openssl, ca-certificates)
 install_pkg() {
     local cmd_not_found="" i pkg
     for i in "$@"; do
@@ -135,7 +140,7 @@ install_pkg() {
     [[ ! -f /etc/ssl/certs/ca-certificates.crt ]] && cmd_not_found="$cmd_not_found,ca-certificates"
     if [[ $cmd_not_found ]]; then
         pkg=$(echo "$cmd_not_found" | sed 's/^,//;s/,/ /g')
-        msg warn "安装依赖包 > ${pkg}"
+        msg warn "安装系统基础依赖包 > ${pkg}"
         if [[ $cmd =~ apk ]]; then
             apk update &>/dev/null
             apk add $pkg &>/dev/null
@@ -157,24 +162,20 @@ install_pkg() {
     fi
 }
 
-# download file
+# download remote runtime binaries (core & jq)
 download() {
     local link="" name="" tmpfile="" is_ok=""
     case $1 in
     core)
+        # 【必须远程安装 2/4】：下载官方编译好的 sing-box 主程序二进制文件（除非通过 -f 指定了本地压缩包）
         [[ ! $is_core_ver ]] && is_core_ver=$(_wget -qO- "https://api.github.com/repos/${is_core_repo}/releases/latest?v=$RANDOM" | grep tag_name | grep -E -o 'v([0-9.]+)' | head -n1)
         [[ $is_core_ver ]] && link="https://github.com/${is_core_repo}/releases/download/${is_core_ver}/${is_core}-${is_core_ver:1}-linux-${is_arch}.tar.gz"
         name=$is_core_name
         tmpfile=$tmpcore
         is_ok=$is_core_ok
         ;;
-    sh)
-        link="https://github.com/${is_sh_repo}/releases/latest/download/code.tar.gz"
-        name="$is_core_name 脚本"
-        tmpfile=$tmpsh
-        is_ok=$is_sh_ok
-        ;;
     jq)
+        # 【必须远程安装 3/4】：若系统未预装 jq，下载用于解析和修改 JSON 配置的 jq 二进制文件
         link="https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-linux-$is_arch"
         name="jq"
         tmpfile=$tmpjq
@@ -190,7 +191,7 @@ download() {
     }
 }
 
-# get server ip
+# 【必须远程获取 4/4】：通过 Cloudflare 接口探测当前 VPS 的公网出口 IP，用于生成节点导入链接
 get_ip() {
     ip=$(_wget -4 -qO- https://one.one.one.one/cdn-cgi/trace | sed -n 's/^ip=//p' | head -n1)
     [[ -z $ip ]] && ip=$(_wget -6 -qO- https://one.one.one.one/cdn-cgi/trace | sed -n 's/^ip=//p' | head -n1)
@@ -198,7 +199,6 @@ get_ip() {
 
 # check background tasks status
 check_status() {
-    # dependent pkg install fail
     [[ ! -f $is_pkg_ok ]] && {
         msg err "安装依赖包失败"
         if [[ $cmd =~ apk ]]; then
@@ -209,14 +209,13 @@ check_status() {
         is_fail=1
     }
 
-    # download file status
     if [[ $is_wget ]]; then
         [[ ! -f $is_core_ok ]] && {
-            msg err "下载 ${is_core_name} 失败"
+            msg err "下载 ${is_core_name} 核心失败"
             is_fail=1
         }
         [[ ! -f $is_sh_ok ]] && {
-            msg err "下载 ${is_core_name} 脚本失败"
+            msg err "本地脚本目录校验失败"
             is_fail=1
         }
         [[ ! -f $is_jq_ok ]] && {
@@ -227,7 +226,6 @@ check_status() {
         [[ ! $is_fail ]] && {
             is_wget=1
             [[ ! $is_core_file ]] && download core &
-            [[ ! $local_install ]] && download sh &
             [[ $jq_not_found ]] && download jq &
             get_ip
             wait
@@ -235,7 +233,6 @@ check_status() {
         }
     fi
 
-    # found fail status, remove tmp dir and exit.
     [[ $is_fail ]] && {
         exit_and_del_tmpdir
     }
@@ -255,9 +252,7 @@ pass_args() {
             shift 2
             ;;
         -l | --local-install)
-            [[ ! -f ${PWD}/src/core.sh || ! -f ${PWD}/$is_core.sh ]] && {
-                err "当前目录 (${PWD}) 非完整的脚本目录."
-            }
+            # 保留参数兼容性，默认已是本地安装
             local_install=1
             shift 1
             ;;
@@ -312,17 +307,23 @@ main() {
         err "检测到脚本已安装, 如需重装请使用${green} ${is_core} reinstall ${none}命令."
     }
 
+    # 校验本地仓库完整性（必须包含 src/core.sh 和 sing-box.sh）
+    [[ ! -f ${SCRIPT_DIR}/src/core.sh || ! -f ${SCRIPT_DIR}/$is_core.sh ]] && {
+        err "脚本所在目录 (${SCRIPT_DIR}) 缺少 src/core.sh 或 $is_core.sh, 请先完整 clone 仓库后再执行."
+    }
+
     # check parameters
     [[ $# -gt 0 ]] && pass_args "$@"
 
     # show welcome msg
     clear
     echo
-    echo "........... $is_core_name script .........."
+    echo "........... $is_core_name script (Local Repo Mode) .........."
     echo
 
     # start installing...
-    msg warn "开始安装..."
+    msg warn "开始本地安装..."
+    msg ok "使用本地仓库目录 > ${SCRIPT_DIR}"
     [[ $is_core_ver ]] && msg warn "${is_core_name} 版本: ${yellow}$is_core_ver${none}"
     [[ $proxy ]] && msg warn "使用代理: ${yellow}$proxy${none}"
 
@@ -334,15 +335,13 @@ main() {
         export "$i=$tmpdir/$i"
     done
 
-    # if is_core_file, copy file
+    # 标记本地脚本已就绪，跳过所有远程脚本压缩包下载
+    >"$is_sh_ok"
+
+    # if is_core_file, copy local core file
     [[ $is_core_file ]] && {
         cp -f "$is_core_file" "$is_core_ok"
-        msg warn "${yellow}${is_core_name} 文件使用 > $is_core_file${none}"
-    }
-    # local dir install sh script
-    [[ $local_install ]] && {
-        >"$is_sh_ok"
-        msg warn "${yellow}本地获取安装脚本 > $PWD ${none}"
+        msg warn "${yellow}${is_core_name} 使用本地压缩包 > $is_core_file${none}"
     }
 
     if [[ $is_systemd ]]; then
@@ -352,7 +351,7 @@ main() {
         }
     fi
 
-    # install dependent pkg
+    # 1. 安装缺失的系统基础依赖包
     if [[ $cmd =~ apk ]]; then
         apk update &>/dev/null
         apk add $is_pkg &>/dev/null
@@ -361,16 +360,16 @@ main() {
         install_pkg $is_pkg &
     fi
 
-    # jq
+    # 2. 检查 jq 是否已存在
     if [[ $(type -P jq) ]]; then
         >"$is_jq_ok"
     else
         jq_not_found=1
     fi
-    # if wget installed. download core, sh, jq, get ip
+
+    # 3. 仅下载必要的二进制核心（core / jq）与探测本机公网 IP
     [[ $is_wget ]] && {
         [[ ! $is_core_file ]] && download core &
-        [[ ! $local_install ]] && download sh &
         [[ $jq_not_found ]] && download jq &
         get_ip
     }
@@ -397,26 +396,16 @@ main() {
 
     # get server ip.
     [[ ! $ip ]] && {
-        msg err "获取服务器 IP 失败."
+        msg err "获取服务器公网 IP 失败."
         exit_and_del_tmpdir
     }
 
-    # create sh dir...
+    # 【纯本地安装】：直接将本地 Git 仓库全部文件复制到 /etc/sing-box/sh
     mkdir -p "$is_sh_dir"
+    cp -rf "$SCRIPT_DIR"/* "$is_sh_dir"
 
-    # copy sh file or unzip sh zip file.
-    if [[ $local_install ]]; then
-        cp -rf "$PWD"/* "$is_sh_dir"
-    else
-        tar zxf "$is_sh_ok" -C "$is_sh_dir" || {
-            msg err "解压脚本文件失败."
-            exit_and_del_tmpdir
-        }
-    fi
-
-    # create core bin dir
+    # create core bin dir & extract core binary
     mkdir -p "$is_core_dir/bin"
-    # copy core file or unzip core zip file
     if [[ $is_core_file ]]; then
         cp -rf "$tmpdir/testzip"/* "$is_core_dir/bin"
     else
@@ -450,7 +439,7 @@ main() {
     # show a tips msg
     msg ok "生成配置文件..."
 
-    # create service
+    # create systemd/openrc service (使用本地 src/systemd.sh)
     load systemd.sh
     is_new_install=1
     install_service "$is_core" &>/dev/null
@@ -458,9 +447,16 @@ main() {
     # create conf dir
     mkdir -p "$is_conf_dir"
 
+    # 【纯本地执行】：直接调用本地仓库中的 src/bbr.sh 写入 sysctl 参数，无任何远程 BBR 下载
+    if [[ -f "$is_sh_dir/src/bbr.sh" ]]; then
+        msg ok "应用本地仓库 BBR 与 TCP 网络优化..."
+        "$is_sh_bin" bbr </dev/null
+    fi
+
+    # 使用本地 src/core.sh 与本地 openssl 生成默认节点配置
     load core.sh
-    # create a config
     add hy2
+
     # wait for background tasks
     wait
     # remove tmp dir and exit.
@@ -469,3 +465,5 @@ main() {
 
 # start.
 main "$@"
+
+    
