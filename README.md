@@ -4,6 +4,16 @@ sudo -i
 # 2. 确保已安装 git（已安装会自动跳过）
 apt update && apt install -y git
 
+
+新 VPS 上拉取仓库并一键本地安装
+git clone https://github.com/gitworldfly/sing-box.git ~/sing-box && bash ~/sing-box/install.sh
+
+
+
+修改GitHub后 VPS 同步更新命令
+cd ~/sing-box && git pull && cp -rf ./* /etc/sing-box/sh/
+
+
 # 3. 克隆你的仓库并进入目录
 git clone https://github.com/gitworldfly/sing-box.git
 
